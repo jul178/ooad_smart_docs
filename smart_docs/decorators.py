@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+import time
 from typing import Callable, TypeVar
 
 T = TypeVar("T")
@@ -12,7 +14,16 @@ def timed(func: Callable[..., T]) -> Callable[..., T]:
 
     TODO: implement. Keep the name and docstring of ``func`` (functools.wraps).
     """
-    raise NotImplementedError
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs) -> T:
+        start = time.perf_counter()
+        try:
+            return func(*args, **kwargs)
+        finally:
+            wrapper.last_duration = time.perf_counter() - start  # type: ignore[attr-defined]
+
+    wrapper.last_duration = 0.0  # type: ignore[attr-defined]
+    return wrapper
 
 
 def retry(times: int = 3, exceptions: tuple[type[BaseException], ...] = (Exception,), delay: float = 0.0):
@@ -21,4 +32,22 @@ def retry(times: int = 3, exceptions: tuple[type[BaseException], ...] = (Excepti
     The last exception is re-raised. Exceptions not in ``exceptions`` are not retried.
     ``times < 1`` is a ValueError. TODO: implement (a decorator with arguments).
     """
-    raise NotImplementedError
+    if times < 1:
+        raise ValueError("times must be >= 1")
+
+    def decorator(func: Callable[..., T]) -> Callable[..., T]:
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs) -> T:
+            for attempt in range(times):
+                try:
+                    return func(*args, **kwargs)
+                except exceptions:
+                    if attempt == times - 1:
+                        raise
+                    if delay > 0:
+                        time.sleep(delay)
+            raise RuntimeError("Unreachable")  # pragma: no cover
+
+        return wrapper
+
+    return decorator
